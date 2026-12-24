@@ -1,0 +1,1 @@
+-- Default administrator is created idempotently by backend/src/database/init.js.

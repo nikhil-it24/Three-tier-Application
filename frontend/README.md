@@ -1,0 +1,1 @@
+Copy .env.example to .env, run npm install, then npm run dev. Frontend API URL is configured only through VITE_API_URL.

@@ -1,0 +1,20 @@
+require('dotenv').config();
+const mysql=require('mysql2/promise');const bcrypt=require('bcryptjs');
+(async()=>{const {DB_HOST,DB_PORT=3306,DB_USER,DB_PASSWORD='',DB_NAME}=process.env;
+if(!DB_HOST||!DB_USER||!DB_NAME)throw Error('Set DB_HOST, DB_USER and DB_NAME in backend/.env');
+if(!/^[a-zA-Z0-9_]+$/.test(DB_NAME))throw Error('DB_NAME may contain only letters, numbers and underscores');
+const c=await mysql.createConnection({host:DB_HOST,port:Number(DB_PORT),user:DB_USER,password:DB_PASSWORD});
+try{
+await c.query(`CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);await c.changeUser({database:DB_NAME});
+const ddl=[
+`CREATE TABLE IF NOT EXISTS users(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(100) NOT NULL,email VARCHAR(190) NOT NULL UNIQUE,password_hash VARCHAR(255) NOT NULL,role ENUM('admin','operator','viewer') NOT NULL DEFAULT 'operator',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB`,
+`CREATE TABLE IF NOT EXISTS devices(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(120) NOT NULL,ip_address VARCHAR(45) NOT NULL UNIQUE,device_type ENUM('router','switch','server','firewall','workstation','access_point','other') NOT NULL DEFAULT 'other',status ENUM('online','offline','unknown') NOT NULL DEFAULT 'unknown',vendor VARCHAR(120),location VARCHAR(160),notes TEXT,created_by INT,last_seen DATETIME,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX idx_type(device_type),CONSTRAINT fk_device_user FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB`,
+`CREATE TABLE IF NOT EXISTS links(id INT AUTO_INCREMENT PRIMARY KEY,source_device_id INT NOT NULL,target_device_id INT NOT NULL,connection_type ENUM('ethernet','fiber','wireless','logical','other') NOT NULL DEFAULT 'ethernet',label VARCHAR(120),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_link(source_device_id,target_device_id),CONSTRAINT fk_link_a FOREIGN KEY(source_device_id) REFERENCES devices(id) ON DELETE CASCADE,CONSTRAINT fk_link_b FOREIGN KEY(target_device_id) REFERENCES devices(id) ON DELETE CASCADE) ENGINE=InnoDB`,
+`CREATE TABLE IF NOT EXISTS scans(id INT AUTO_INCREMENT PRIMARY KEY,requested_by INT,target_cidr VARCHAR(43) NOT NULL,status ENUM('completed','failed','running') DEFAULT 'running',hosts_found INT DEFAULT 0,summary TEXT,started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,completed_at DATETIME,CONSTRAINT fk_scan_user FOREIGN KEY(requested_by) REFERENCES users(id) ON DELETE SET NULL) ENGINE=InnoDB`,
+`CREATE TABLE IF NOT EXISTS security_findings(id INT AUTO_INCREMENT PRIMARY KEY,device_id INT,scan_id INT,severity ENUM('critical','high','medium','low','info') DEFAULT 'info',title VARCHAR(180) NOT NULL,description TEXT NOT NULL,recommendation TEXT,status ENUM('open','acknowledged','resolved') DEFAULT 'open',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,CONSTRAINT fk_f_device FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE SET NULL,CONSTRAINT fk_f_scan FOREIGN KEY(scan_id) REFERENCES scans(id) ON DELETE SET NULL) ENGINE=InnoDB`
+];for(const q of ddl)await c.query(q);
+const [a]=await c.execute('SELECT id FROM users WHERE email=?',['admin@topology.local']);
+if(!a.length){const hash=await bcrypt.hash('ChangeMe@123',12);await c.execute('INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)',['System Administrator','admin@topology.local',hash,'admin']);console.log('Default admin created: admin@topology.local / ChangeMe@123 — change it after login.');}
+console.log(`Database ${DB_NAME} initialized. Existing rows were preserved.`);
+}finally{await c.end();}
+})().catch(e=>{console.error('Database initialization failed:',e.message);if(e.code==='ECONNREFUSED')console.error('Check that MySQL is running and host/port are correct.');if(e.code==='ER_ACCESS_DENIED_ERROR')console.error('Check DB_USER and DB_PASSWORD in backend/.env.');process.exit(1);});

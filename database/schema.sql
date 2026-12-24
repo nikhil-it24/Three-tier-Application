@@ -1,0 +1,1 @@
+-- Reference only. The backend db:init command creates the database and tables idempotently.

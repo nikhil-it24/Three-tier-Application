@@ -1,0 +1,1 @@
+Copy .env.example to .env, set MySQL credentials, run npm install, npm run db:init, then npm run dev.
